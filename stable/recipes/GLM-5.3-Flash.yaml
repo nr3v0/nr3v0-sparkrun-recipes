@@ -26,7 +26,7 @@ defaults:
   max_num_batched_tokens: 8192
   num_speculative_tokens: 3
   kv_cache_memory_bytes: 16G
-  gpu_memory_utilization: 0.82
+  gpu_memory_utilization: 0.8
 
 env:
   # Bound cached CUDA reservations during A16 preparation on Spark's shared RAM.
