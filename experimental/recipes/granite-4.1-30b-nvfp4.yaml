@@ -1,15 +1,17 @@
 recipe_version: '1'
 name: granite-4.1-30b-nvfp4
-description: vLLM serving granite-4.1-30b-nvfp4
+description: vLLM serving granite-4.1-30b-nvfp4 (base model, /v1/completions only, no chat template)
 model: revoman/granite-4.1-30b-nvfp4
 runtime: vllm
-container: vllm/vllm-openai:vllm-x86_64-cu13-0.25.1-7a33ba9
-mods:
-  - sentencepiece
+container: vllm-node-20261208-1117
+mods: []
 defaults:
+  # The quantized repo has weights only; the tokenizer comes from the base model.
+  tokenizer: ibm-granite/granite-4.1-30b-base
   host: 0.0.0.0
   port: 8000
-  gpu_memory_utilization: 0.90
+  # 0.90 left about 9 GB for the OS on the 121 GB unified memory and the NVIDIA driver logged out-of-memory errors.
+  gpu_memory_utilization: 0.80
   max_model_len: 32768
   kv_cache_dtype: fp8
   quantization: nvfp4
@@ -19,6 +21,7 @@ env:
 command: |
   vllm serve {model} \
     --served-model-name granite-30b \
+    --tokenizer {tokenizer} \
     --host {host} \
     --port {port} \
     --dtype auto \
