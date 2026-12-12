@@ -1,0 +1,59 @@
+# Recipe: RedHatAI FP8 build of NVIDIA Nemotron 3.5 Super VL 120B-A12B
+# Two DGX Sparks (129 GB of weights). Serve command from the RedHatAI model
+# card, with max_num_seqs and gpu_memory_utilization lowered for two 121 GB
+# nodes. Built-in MTP head as drafter, as on the card.
+
+# --hf-overrides repeats the model's quantization_config with one more ignore
+# entry (re:.*embed_tokens$): vLLM names the embedding model.embed_tokens, the
+# model's own ignore list says backbone.embeddings, and vLLM refuses to load a
+# float-quantized embedding. See F49.
+
+recipe_version: "1"
+name: Nemotron-3.5-Super-VL-120B-A12B-FP8-RedHatAI
+description: vLLM serving the RedHatAI FP8 build of Nemotron 3.5 Super VL on two DGX Sparks
+
+model: RedHatAI/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-FP8
+runtime: vllm-distributed
+container: vllm-node-b12x
+min_nodes: 2
+max_nodes: 2
+
+defaults:
+  port: 8000
+  host: 0.0.0.0
+  tensor_parallel: 2
+  gpu_memory_utilization: 0.8
+  max_model_len: 114688
+  max_num_seqs: 8
+  max_num_batched_tokens: 16384
+  num_speculative_tokens: 3
+
+command: |
+  vllm serve {model} \
+    --host {host} \
+    --port {port} \
+    --tensor-parallel-size {tensor_parallel} \
+    --gpu-memory-utilization {gpu_memory_utilization} \
+    --prefix-match-unit 64 \
+    --block-size 64 \
+    --enable-mamba-fine-grained-prefix-cache \
+    --compilation_config.max_cudagraph_capture_size 192 \
+    --enable-expert-parallel \
+    --max-num-seqs {max_num_seqs} \
+    --trust-remote-code \
+    --max-model-len {max_model_len} \
+    --max-num-batched-tokens {max_num_batched_tokens} \
+    --enable-prefix-caching \
+    --async-scheduling \
+    --speculative_config.method mtp \
+    --speculative_config.num_speculative_tokens {num_speculative_tokens} \
+    --mamba-backend flashinfer \
+    --mamba-ssm-cache-dtype float16 \
+    --enable-mamba-cache-stochastic-rounding \
+    --mamba-cache-philox-rounds 5 \
+    --chat-template-content-format string \
+    --mamba-cache-mode align \
+    --enable-auto-tool-choice \
+    --tool-call-parser qwen3_coder \
+    --reasoning-parser nemotron_v3 \
+    --hf-overrides '{{"quantization_config":{{"config_groups":{{"FP8_DYNAMIC":{{"format":"float-quantized","input_activations":{{"actorder":null,"block_structure":null,"dynamic":true,"group_size":null,"num_bits":8,"observer":null,"observer_kwargs":{{}},"scale_dtype":null,"strategy":"token","symmetric":true,"type":"float","zp_dtype":null}},"output_activations":null,"targets":["re:.*(?:^|\\.)mtp\\.layers\\.\\d+\\.mixer\\.experts\\.\\d+\\.(gate_proj|up_proj|down_proj)$","re:.*(?:^|\\.)mtp\\.layers\\.\\d+\\.mixer\\.(q_proj|k_proj|v_proj|o_proj)$","re:.*(?:^|\\.)mtp\\.layers\\.\\d+\\.mixer\\.shared_experts\\.(gate_proj|up_proj|down_proj)$"],"weights":{{"actorder":null,"block_structure":null,"dynamic":false,"group_size":null,"num_bits":8,"observer":null,"observer_kwargs":{{}},"scale_dtype":null,"strategy":"channel","symmetric":true,"type":"float","zp_dtype":null}}}},"group_0":{{"format":"float-quantized","input_activations":{{"actorder":null,"block_structure":null,"dynamic":true,"group_size":null,"num_bits":8,"observer":null,"observer_kwargs":{{}},"scale_dtype":null,"strategy":"token","symmetric":true,"type":"float","zp_dtype":null}},"output_activations":null,"targets":["re:^(?!.*(?:^|\\.)mtp\\.).+$"],"weights":{{"actorder":null,"block_structure":null,"dynamic":false,"group_size":null,"num_bits":8,"observer":null,"observer_kwargs":{{}},"scale_dtype":null,"strategy":"channel","symmetric":true,"type":"float","zp_dtype":null}}}}}},"format":"float-quantized","global_compression_ratio":null,"ignore":["re:.*conv1d.*","re:.*backbone\\.embeddings$","re:.*_latent_proj$","re:.*mixer\\.gate$","re:.*(?:^|\\.)(?:backbone|model)\\.layers\\.\\d+\\.mixer\\.shared_experts(?:\\.|$).*","re:.*backbone\\.norm_f$","re:.*lm_head$","re:.*\\.norm[12]$","re:^vision_model\\..*","re:^mlp1\\..*","re:.*(?:^|\\.)mtp\\.layers\\.\\d+\\.mixer\\.gate$","re:.*(?:^|\\.)mtp\\.layers\\.\\d+\\.eh_proj$","re:.*embed_tokens$"],"kv_cache_scheme":null,"quant_method":"compressed-tensors","quantization_status":"compressed","transform_config":{{}},"version":"0.19.1.dev21+g41103c0b"}}}}'

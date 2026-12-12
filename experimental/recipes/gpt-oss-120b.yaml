@@ -1,0 +1,32 @@
+# Recipe: OpenAI gpt-oss-120b on one DGX Spark, on the b12x image.
+# Based on @eugr/openai-gpt-oss-120b, which needs the vllm-node-mxfp4 image
+# (build flag --exp-mxfp4). That image is not on the Sparks, so the three
+# flags only it understands (--quantization mxfp4, --mxfp4-backend,
+# --mxfp4-layers) are left out and vLLM picks its own MXFP4 path. See F49.
+
+recipe_version: "1"
+name: gpt-oss-120b
+description: vLLM serving openai/gpt-oss-120b (native MXFP4) on one DGX Spark
+
+model: openai/gpt-oss-120b
+container: vllm-node-b12x
+solo_only: true
+
+defaults:
+  port: 8000
+  host: 0.0.0.0
+  tensor_parallel: 1
+  gpu_memory_utilization: 0.8
+  max_num_batched_tokens: 8192
+
+command: |
+  vllm serve openai/gpt-oss-120b \
+    --tool-call-parser openai \
+    --reasoning-parser openai_gptoss \
+    --enable-auto-tool-choice \
+    --gpu-memory-utilization {gpu_memory_utilization} \
+    --enable-prefix-caching \
+    --kv-cache-dtype fp8 \
+    --max-num-batched-tokens {max_num_batched_tokens} \
+    --host {host} \
+    --port {port}

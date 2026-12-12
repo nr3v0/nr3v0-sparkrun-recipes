@@ -1,0 +1,88 @@
+# Recipe: GLM-5.3-Flash, NVIDIA official NVFP4, DFlash2 drafter, two DGX Sparks
+#
+# Based on github.com/0rand/glm-5.3-flash-nvidia-nvfp4-dflash-2x-dgx-sparks
+# (commit e3e1cda): its start.sh serve command and its first-boot profile from
+# .env.sample (900K context, 9 GiB KV pin, GMU 0.88, 4 seqs, batch 1024, CUDA
+# graphs up to 16, async scheduling), with the drafter length from its current
+# production profile (k=4, docs/FINDINGS.md 1.2).
+#
+# Differences from that repo:
+#   - container is our vllm-node-b12x build, not pilcothink/vllm_spark_glm53:0.28.
+#     UNTESTED: the dflash method, --per-request-spec-decode-metrics and the
+#     VLLM_GLM53_* setting come from the pilcothink image and may not exist here.
+#   - the drafter is referenced by its Hugging Face id instead of a mounted
+#     directory; download incoai/GLM-5.3-Flash-DFlash2 (2.2 GiB, CC BY-NC-ND 4.0,
+#     non-commercial) to both Sparks first.
+#   - the display-KV variant (nvidia_drm reload with sudo) is left out.
+# Weights are 190 GiB (95 GiB per Spark). The official NVFP4 checkpoint has no
+# MTP head, so a separate drafter is required.
+# Fewer draft tokens: -o num_speculative_tokens=2
+
+recipe_version: "1"
+name: GLM-5.3-Flash-NVFP4-DFlash2
+description: vLLM serving nvidia/GLM-5.3-Flash-NVFP4 with the DFlash2 drafter on a dual DGX Spark cluster
+
+model: nvidia/GLM-5.3-Flash-NVFP4
+model_revision: 1d00738646cbb0c6d0a9eb403dac5f366f1473a7
+container: vllm-node-b12x
+
+build_args:
+  - --exp-b12x
+
+cluster_only: true
+
+mods: []
+
+defaults:
+  port: 8000
+  host: 0.0.0.0
+  tensor_parallel: 2
+  block_size: 256
+  max_model_len: 900096
+  max_num_seqs: 4
+  max_num_batched_tokens: 1024
+  num_speculative_tokens: 4
+  kv_cache_memory_bytes: 9663676416
+  gpu_memory_utilization: 0.88
+  max_cudagraph_capture_size: 16
+  drafter: incoai/GLM-5.3-Flash-DFlash2
+
+env:
+  CUTE_DSL_ARCH: "sm_121a"
+  TORCH_USE_RTLD_GLOBAL: "1"
+  TORCHINDUCTOR_COMPILE_THREADS: "1"
+  NCCL_IGNORE_CPU_AFFINITY: "1"
+  VLLM_ENGINE_READY_TIMEOUT_S: "3600"
+  VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
+  VLLM_GLM53_SPLIT_TARGET_BLOCK_SIZE: "auto"
+  # In graph mode the CUDA-graph memory estimate reserves about 2 GiB of KV cache.
+  VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS: "0"
+
+command: |
+  vllm serve nvidia/GLM-5.3-Flash-NVFP4 \
+    --host {host} \
+    --port {port} \
+    --tensor-parallel-size {tensor_parallel} \
+    --dtype bfloat16 \
+    --trust-remote-code \
+    --moe-backend b12x \
+    --linear-backend b12x \
+    --gpu-memory-utilization {gpu_memory_utilization} \
+    --no-enable-flashinfer-autotune \
+    --per-request-spec-decode-metrics \
+    --reasoning-parser glm45 \
+    --tool-call-parser glm47 \
+    --enable-auto-tool-choice \
+    --mamba-cache-mode align \
+    --enable-prefix-caching \
+    --enable-chunked-prefill \
+    --async-scheduling \
+    --max-num-batched-tokens {max_num_batched_tokens} \
+    --max-model-len {max_model_len} \
+    --kv-cache-memory {kv_cache_memory_bytes} \
+    --kv-cache-dtype fp8 \
+    --block-size {block_size} \
+    --max-num-seqs {max_num_seqs} \
+    --max-cudagraph-capture-size {max_cudagraph_capture_size} \
+    --skip-mm-profiling \
+    --speculative-config '{{"method":"dflash","model":"{drafter}","num_speculative_tokens":{num_speculative_tokens},"attention_backend":"TRITON_ATTN","kv_cache_dtype":"auto","draft_sample_method":"probabilistic","rejection_sample_method":"standard","enable_adaptive_verification":false,"disable_eagle_block_drop":false}}'
